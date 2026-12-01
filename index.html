@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>december.ts — Neck Deep</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Playfair+Display:ital,wght@1,500;1,600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-void: #06070a;
+      --bg-editor: #111318;
+      --bg-sidebar: #0c0e12;
+      --bg-popup: #1b1f27;
+      --border: #252a34;
+      --text-main: #d4d4d8;
+      --text-muted: #6b7280;
+      --kw-coral: #e06c75;
+      --fn-yellow: #e5c07b;
+      --obj-blue: #61afef;
+      --prop-cyan: #56b6c2;
+      --str-orange: #e59866;
+      --accent-dot: #eb6f5c;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: radial-gradient(circle at 48% 42%, #151822 0%, var(--bg-void) 76%);
+      color: var(--text-main);
+      font-family: 'JetBrains Mono', monospace;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      perspective: 1150px;
+    }
+
+    /* CRT Scanlines & Vignette Overlay */
+    .crt-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 50;
+      background:
+        repeating-linear-gradient(
+          to bottom,
+          rgba(255, 255, 255, 0) 0px,
+          rgba(255, 255, 255, 0) 2px,
+          rgba(0, 0, 0, 0.2) 3px,
+          rgba(0, 0, 0, 0.2) 4px
+        ),
+        radial-gradient(circle at center, transparent 48%, rgba(0, 0, 0, 0.84) 100%);
+    }
+
+    /* Recording Stage  */
+    .stage {
+      position: relative;
+      width: 100%;
+      max-width: 470px;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 2.2rem 1.85rem 5.5rem;
+      transition: padding 0.4s ease;
+    }
+
+    body.rec-mode .stage {
+      padding: 1.8rem 1.85rem 3.2rem;
+    }
+
+    .editorial-header {
+      position: relative;
+      z-index: 20;
+      padding-left: 0.45rem;
+      margin-bottom: 0.35rem;
+      pointer-events: none;
+      user-select: none;
+      text-shadow: 0 10px 28px rgba(0, 0, 0, 0.92);
+    }
+
+    .editorial-sub {
+      font-family: 'Inter', sans-serif;
+      font-size: clamp(0.95rem, 2.4vw, 1.15rem);
+      font-weight: 400;
+      color: #cbd5e1;
+      letter-spacing: 0.02em;
+      margin-bottom: -0.3rem;
+    }
+
+    .editorial-title {
+      font-family: 'Playfair Display', serif;
+      font-style: italic;
+      font-weight: 500;
+      font-size: clamp(2.7rem, 7.2vw, 3.85rem);
+      color: #f8fafc;
+      line-height: 1;
+      letter-spacing: -0.02em;
+    }
+
+    .editorial-title .dot {
+      color: var(--accent-dot);
+      font-style: normal;
+    }
+
+    /* 3D Tilted IDE Window */
+    .ide-frame {
+      position: relative;
+      width: 100%;
+      height: 68vh;
+      max-height: 610px;
+      background: var(--bg-editor);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow:
+        -18px 24px 60px rgba(0, 0, 0, 0.88),
+        0 0 36px rgba(97, 175, 239, 0.06);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transform: rotateX(5deg) rotateY(9deg) rotateZ(-3deg) scale(0.98);
+      transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .ide-frame.flat-view {
+      transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
+    }
+
+    /* Editor Tabs */
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.68rem;
+      overflow: hidden;
+    }
+
+    .tab {
+      padding: 0.5rem 0.82rem;
+      color: var(--text-muted);
+      border-right: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 0.38rem;
+      white-space: nowrap;
+    }
+
+    .tab.active {
+      background: var(--bg-editor);
+      color: #f1f5f9;
+      border-top: 1.5px solid var(--obj-blue);
+    }
+
+    .ts-badge {
+      color: var(--obj-blue);
+      font-weight: 700;
+      font-size: 0.62rem;
+    }
+
+    /* Breadcrumbs */
+    .breadcrumbs {
+      padding: 0.32rem 0.85rem;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.64rem;
+      color: var(--text-muted);
+      border-bottom: 1px solid rgba(37, 42, 52, 0.5);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .breadcrumbs span {
+      color: #9ca3af;
+    }
+
+    /* Code Workspace */
+    .workspace {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .mini-sidebar {
+      width: 36px;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.45rem 0 0.3rem;
+      user-select: none;
+      flex-shrink: 0;
+    }
+
+    .activity-group {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.32rem;
+      width: 100%;
+    }
+
+    .activity-item {
+      width: 26px;
+      height: 25px;
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #8b949e;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .activity-item svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .activity-item.active {
+      background: #2a2d34;
+      color: #f8fafc;
+    }
+
+    .remote-badge {
+      width: 100%;
+      padding-top: 0.32rem;
+      margin-top: 0.15rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: center;
+      color: #8b949e;
+    }
+
+    .remote-badge svg {
+      width: 13px;
+      height: 13px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    
+    .code-area {
+      flex: 1;
+      padding: 0.85rem 0.75rem 8.5rem 0.45rem;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+      scrollbar-width: none;
+      position: relative;
+    }
+
+    .code-area::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Code Lines */
+    .code-line {
+      display: flex;
+      align-items: flex-start;
+      min-height: 1.6rem;
+      padding: 0.12rem 0.35rem;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      line-height: 1.58;
+      position: relative;
+      transition: background 0.25s ease, opacity 0.3s ease;
+    }
+
+    .code-line.hidden-line {
+      display: none;
+    }
+
+    .line-num {
+      width: 26px;
+      text-align: right;
+      padding-right: 0.65rem;
+      color: #4b5563;
+      user-select: none;
+      flex-shrink: 0;
+      font-size: 0.7rem;
+    }
+
+    .code-text {
+      flex: 1;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Syntax Highlighting */
+    .t-kw { color: var(--kw-coral); text-shadow: 0 0 12px rgba(224, 108, 117, 0.25); }
+    .t-fn { color: var(--fn-yellow); text-shadow: 0 0 12px rgba(229, 192, 123, 0.25); }
+    .t-obj { color: var(--obj-blue); text-shadow: 0 0 14px rgba(97, 175, 239, 0.3); }
+    .t-prop { color: var(--prop-cyan); }
+    .t-str { color: var(--str-orange); text-shadow: 0 0 16px rgba(229, 152, 102, 0.35); }
+    .t-op { color: #9ca3af; }
+    .t-cmt { color: #64748b; font-style: italic; }
+
+   
+    .lyric-block {
+      margin: 0.2rem 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .lyric-block.unreached {
+      display: none;
+    }
+
+    .lyric-block.past {
+      opacity: 0.56;
+    }
+
+    .lyric-block.active {
+      opacity: 1;
+    }
+
+    .code-line.typing-active {
+      background: rgba(97, 175, 239, 0.08);
+      border-left: 2px solid var(--obj-blue);
+    }
+
+    .caret {
+      display: inline-block;
+      width: 2px;
+      height: 1.05em;
+      background: #ffffff;
+      vertical-align: text-bottom;
+      margin-left: 1px;
+      box-shadow: 0 0 8px #fff, 0 0 14px var(--str-orange);
+      animation: blink 0.9s infinite;
+    }
+
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    .is-mount {
+      position: relative;
+      height: 0;
+      z-index: 30;
+      pointer-events: none;
+    }
+
+    .intellisense-box {
+      position: absolute;
+      top: 2px;
+      left: 2.7rem;
+      width: min(265px, 84%);
+      background: var(--bg-popup);
+      border: 1px solid #333a48;
+      border-radius: 5px;
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.85);
+      font-size: 0.69rem;
+      overflow: hidden;
+      animation: popIn 0.18s ease-out;
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .is-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.28rem 0.55rem;
+      color: #cbd5e1;
+    }
+
+    .is-item.selected {
+      background: #264f78;
+      color: #ffffff;
+    }
+
+    .is-left {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .is-icon {
+      color: #c586c0;
+      font-style: italic;
+      font-weight: 700;
+      font-size: 0.65rem;
+    }
+
+    .is-type {
+      color: #9ca3af;
+      font-size: 0.62rem;
+    }
+
+    .is-item.selected .is-type {
+      color: #dbeafe;
+    }
+
+    .is-footer {
+      padding: 0.24rem 0.55rem;
+      background: #151820;
+      border-top: 1px solid #2b313c;
+      color: #9ca3af;
+      font-size: 0.62rem;
+      display: flex;
+      justify-content: space-between;
+    }
+
+
+    .terminal-panel {
+      background: var(--bg-sidebar);
+      border-top: 1px solid var(--border);
+      padding: 0.42rem 0.8rem 0.6rem;
+      font-size: 0.67rem;
+    }
+
+    .terminal-tabs {
+      display: flex;
+      gap: 0.8rem;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.62rem;
+      color: var(--text-muted);
+      margin-bottom: 0.28rem;
+    }
+
+    .terminal-tabs span.active {
+      color: #f1f5f9;
+      border-bottom: 1px solid var(--accent-dot);
+      padding-bottom: 2px;
+    }
+
+    .terminal-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.35rem;
+    }
+
+    .terminal-prompt {
+      color: #9ca3af;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .terminal-prompt .git-branch {
+      color: var(--obj-blue);
+    }
+
+    .terminal-prompt .cmd {
+      color: #e2e8f0;
+    }
+
+    .line-counter {
+      color: var(--text-muted);
+      font-size: 0.63rem;
+      flex-shrink: 0;
+    }
+
+    .ide-progress-track {
+      width: 100%;
+      height: 3px;
+      background: #232833;
+      border-radius: 2px;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .ide-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent-dot);
+      box-shadow: 0 0 8px rgba(235, 111, 92, 0.6);
+      transition: width 0.1s linear;
+    }
+
+    
+    .control-dock {
+      position: fixed;
+      bottom: 1.15rem;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      width: calc(100% - 2rem);
+      max-width: 450px;
+      background: rgba(15, 17, 23, 0.9);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      padding: 0.6rem 0.85rem;
+      border-radius: 14px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.75);
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      font-family: 'Inter', sans-serif;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    body.rec-mode .control-dock {
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, 16px);
+    }
+
+    .progress-row {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .time-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.68rem;
+      color: #9ca3af;
+      min-width: 36px;
+      user-select: none;
+    }
+
+    .progress-bar {
+      position: relative;
+      flex: 1;
+      height: 6px;
+      background: #232834;
+      border-radius: 999px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+    }
+
+    .progress-bar:hover {
+      height: 8px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--obj-blue), var(--accent-dot));
+      border-radius: 999px;
+      position: relative;
+      pointer-events: none;
+    }
+
+    .progress-thumb {
+      position: absolute;
+      right: -5px;
+      top: 50%;
+      transform: translateY(-50%) scale(0.85);
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 10px var(--accent-dot);
+      transition: transform 0.15s ease;
+    }
+
+    .progress-bar:hover .progress-thumb {
+      transform: translateY(-50%) scale(1.15);
+    }
+
+    .actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
+    }
+
+    .pill-group {
+      display: flex;
+      align-items: center;
+      gap: 0.38rem;
+    }
+
+    .pill-btn, .pill-label {
+      background: #1c202a;
+      color: #e2e8f0;
+      border: 1px solid #2e3442;
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+
+    .pill-btn:hover, .pill-label:hover {
+      border-color: var(--obj-blue);
+      color: #ffffff;
+    }
+
+    .pill-btn.play-active {
+      background: rgba(235, 111, 92, 0.2);
+      border-color: var(--accent-dot);
+      color: #fda4af;
+    }
+
+    
+    .rec-toast {
+      position: fixed;
+      top: 1rem;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      background: rgba(15, 17, 23, 0.85);
+      border: 1px solid #2e3442;
+      color: #cbd5e1;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.7rem;
+      padding: 0.35rem 0.8rem;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+
+    .rec-toast.show {
+      opacity: 1;
+    }
+
+    #audio-file {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="crt-overlay"></div>
+  <div class="rec-toast" id="rec-toast">UI disembunyikan • Tekan <b>H</b> untuk tampilkan kontrol</div>
+
+  <div class="stage">
+    <!-- Editorial Typography Overlay -->
+    <div class="editorial-header">
+      <div class="editorial-sub">long, lonely</div>
+      <div class="editorial-title">December<span class="dot">.</span></div>
+    </div>
+
+    <!-- Tilted IDE Frame -->
+    <div class="ide-frame" id="ide-frame">
+      <!-- Top Tabs -->
+      <div class="tabs-bar">
+        <div class="tab active"><span class="ts-badge">TS</span> december.ts</div>
+        <div class="tab"><span class="ts-badge">TS</span> archive.ts</div>
+        <div class="tab">≡ lyrics.lrc</div>
+      </div>
+
+      <!-- Breadcrumbs -->
+      <div class="breadcrumbs" id="breadcrumbs">
+        winfx › memories › december.ts › <span>december</span> › <span id="bc-fn">ready</span>
+      </div>
+
+      <!-- Main Editor Area -->
+      <div class="workspace">
+        <div class="mini-sidebar">
+          
+          <div class="activity-group">
+        
+            <div class="activity-item active" title="Explorer">
+              <svg viewBox="0 0 24 24">
+                <path d="M9 3.5H15.5L19.5 7.5V17.5C19.5 18.05 19.05 18.5 18.5 18.5H9C8.45 18.5 8 18.05 8 17.5V4.5C8 3.95 8.45 3.5 9 3.5Z" />
+                <path d="M15 3.5V8H19.5" />
+                <path d="M5.5 7.5H5C4.45 7.5 4 7.95 4 8.5V20.5C4 21.05 4.45 21.5 5 21.5H14.5C15.05 21.5 15.5 21.05 15.5 20.5V20" />
+              </svg>
+            </div>
+
+       
+            <div class="activity-item" title="Search">
+              <svg viewBox="0 0 24 24">
+                <circle cx="10.5" cy="10.5" r="6" />
+                <path d="M15 15L20 20" />
+              </svg>
+            </div>
+
+    
+            <div class="activity-item" title="Source Control">
+              <svg viewBox="0 0 24 24">
+                <circle cx="7" cy="6" r="2.2" />
+                <circle cx="7" cy="18" r="2.2" />
+                <circle cx="17" cy="9" r="2.2" />
+                <path d="M7 8.2V15.8" />
+                <path d="M7 15.2C7 12.8 9.2 12.6 12.5 12.6C15.2 12.6 17 12.1 17 11.2" />
+              </svg>
+            </div>
+
+            <div class="activity-item" title="Run and Debug">
+              <svg viewBox="0 0 24 24">
+                <path d="M9.5 10.5V4.5L19.5 11.5L12.5 16.4" />
+                <rect x="6" y="13.2" width="5" height="6.3" rx="2.5" />
+                <path d="M7.2 13.2L6.2 11.8M9.8 13.2L10.8 11.8" />
+                <path d="M6 14.8H4.2M6 16.6H4M6 18.4H4.5M11 14.8H12.8M11 16.6H13M11 18.4H12.5" />
+              </svg>
+            </div>
+
+            <div class="activity-item" title="Extensions">
+              <svg viewBox="0 0 24 24">
+                <rect x="4" y="5.5" width="6" height="6" rx="1" />
+                <rect x="4" y="13.5" width="6" height="6" rx="1" />
+                <rect x="12" y="13.5" width="6" height="6" rx="1" />
+                <rect x="13.8" y="3.8" width="5.8" height="5.8" rx="1" transform="rotate(22 16.7 6.7)" />
+              </svg>
+            </div>
+
+            <div class="activity-item" title="GitHub Copilot">
+              <svg viewBox="0 0 24 24">
+                <path d="M8 8.5C8 6.2 9.8 4.8 12.5 4.8C15.2 4.8 17 6.2 17 8.5" />
+                <rect x="6.8" y="8" width="4.8" height="4.2" rx="1.8" />
+                <rect x="13.4" y="8" width="4.8" height="4.2" rx="1.8" />
+                <path d="M11.6 10H13.4" />
+                <path d="M8.5 12.4V15.5C8.5 17.3 10.2 18.6 12.5 18.6C14.8 18.6 16.5 17.3 16.5 15.5V12.4" />
+                <path d="M11.2 14.4V15.8M13.8 14.4V15.8" />
+                <path d="M4.5 18.5C4.5 16.6 5.8 15.4 7.6 15.4" />
+                <path d="M6.4 14.1L7.8 15.4L6.4 16.7" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="activity-group">
+           
+            <div class="activity-item" title="Accounts">
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="8" />
+                <circle cx="12" cy="9.5" r="2.4" />
+                <path d="M7.6 17.8C8.4 15.7 10 14.8 12 14.8C14 14.8 15.6 15.7 16.4 17.8" />
+              </svg>
+            </div>
+
+            <div class="activity-item" title="Manage">
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="2.8" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </div>
+
+            <!-- 9. Remote Window Indicator -->
+            <div class="remote-badge" title="Open a Remote Window">
+              <svg viewBox="0 0 24 24">
+                <path d="M7.5 7.5L11 11L7.5 14.5" />
+                <path d="M16.5 9.5L13 13L16.5 16.5" />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="code-area" id="code-area">
+          <!-- Static Header Lines -->
+          <div class="code-line">
+            <span class="line-num">1</span>
+            <div class="code-text"><span class="t-kw">import</span> <span class="t-op">*</span> <span class="t-kw">as</span> <span class="t-obj">archive</span> <span class="t-kw">from</span> <span class="t-str">"./archive"</span><span class="t-op">;</span></div>
+          </div>
+          <div class="code-line">
+            <span class="line-num">2</span>
+            <div class="code-text"><span class="t-kw">import</span> <span class="t-op">{</span> <span class="t-obj">lostMemory</span> <span class="t-op">}</span> <span class="t-kw">from</span> <span class="t-str">"./lost-memory"</span><span class="t-op">;</span></div>
+          </div>
+          <div class="code-line">
+            <span class="line-num">3</span>
+            <div class="code-text"><span class="t-kw">function</span> <span class="t-fn">december</span><span class="t-op">() {</span></div>
+          </div>
+
+          <!-- Idle Caret  -->
+          <div class="code-line typing-active" id="idle-line">
+            <span class="line-num">4</span>
+            <div class="code-text">&nbsp;&nbsp;<span class="caret"></span></div>
+          </div>
+
+          <!-- Dynamic Live-Typed Lyrics Container -->
+          <div id="lyrics-mount"></div>
+
+          <!-- Closing Brace -->
+          <div class="code-line">
+            <span class="line-num" id="closing-line-num">5</span>
+            <div class="code-text"><span class="t-op">}</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Terminal inside IDE -->
+      <div class="terminal-panel">
+        <div class="terminal-tabs">
+          <span class="active">Terminal</span>
+          <span>Problems</span>
+          <span>Output</span>
+          <span>Debug Console</span>
+        </div>
+        <div class="terminal-row">
+          <div class="terminal-prompt">
+            <span style="color: var(--text-muted);">~/</span><span style="color: var(--accent-dot); font-weight: 500;">winfx</span><span style="color: var(--text-muted);">/memories</span> <span class="git-branch">git:(december)</span> $ <span class="cmd" id="terminal-cmd">await play</span>
+            </div>
+          <span class="line-counter" id="block-counter">00 / 39</span>
+        </div>
+        <div class="ide-progress-track" id="ide-track" title="Klik untuk lompat durasi">
+          <div class="ide-progress-fill" id="ide-fill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Player & Progress Bar Dock -->
+  <div class="control-dock" id="control-dock">
+    <div class="progress-row">
+      <span class="time-label" id="time-cur">00:00</span>
+      <div class="progress-bar" id="progress-bar" title="Geser atau klik untuk mengatur posisi lagu">
+        <div class="progress-fill" id="progress-fill">
+          <div class="progress-thumb"></div>
+        </div>
+      </div>
+      <span class="time-label" id="time-tot">03:38</span>
+    </div>
+
+    <div class="actions-row">
+      <div class="pill-group">
+        <button class="pill-btn" id="btn-play">▶ Play</button>
+        <button class="pill-btn" id="btn-tilt">3D: ON</button>
+      </div>
+      <div class="pill-group">
+        <button class="pill-btn" id="btn-rec" title="Sembunyikan panel kontrol untuk merekam (Tombol H)">Hide UI (H)</button>
+        <label for="audio-file" class="pill-label">+ MP3</label>
+        <input type="file" id="audio-file" accept="audio/*" />
+      </div>
+    </div>
+  </div>
+
+  <audio id="audio-el" src="december.mp3" preload="auto"></audio>
+
+  <script>
+    const CODE_BLOCKS = [
+      {
+        time: 0.10, symbol: "stumbled", section: "intro",
+        lines: [
+          [{ t: "cmt", v: "  // udah makan belum? (hampir aja kekirim)" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "stumbled" }, { t: "op", v: "(" }, { t: "str", v: '"Stumbled"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["stumbled", "missedCalls", "heartbreak"], selected: 0
+      },
+      {
+        time: 5.80, symbol: "missedCalls", section: "verse_1",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "attempts" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    walked" }, { t: "op", v: ": " }, { t: "str", v: '"\'round the block a thousand times."' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    calls" }, { t: "op", v: ": " }, { t: "str", v: '"You missed every call that I had tried,"' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 11.82, symbol: "heartbreak", section: "verse_1",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "heartbreak" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    status" }, { t: "op", v: ": " }, { t: "str", v: '"so now I\'m giving up."' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    when" }, { t: "op", v: ": " }, { t: "str", v: '"A heartbreak in mid-December."' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 16.36, symbol: "neverRemember", section: "verse_1",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "if " }, { t: "op", v: "(!" }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "care" }, { t: "op", v: "(" }, { t: "str", v: '"You don\'t give a fuck."' }, { t: "op", v: ")) {" }],
+          [{ t: "op", v: "    " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "neverRemember" }, { t: "op", v: "(" }, { t: "str", v: '"You\'d never remember me while you\'re pulling"' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  }" }]
+        ],
+        suggestions: ["neverRemember", "care", "getLostIn"], selected: 0
+      },
+      {
+        time: 22.24, symbol: "bigCity", section: "verse_1",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "bigCity" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    wearing" }, { t: "op", v: ": " }, { t: "str", v: '"on his jeans,"' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    lostIn" }, { t: "op", v: ": " }, { t: "str", v: '"getting lost in the big city."' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 27.80, symbol: "ourWindow", section: "verse_1",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "view" }, { t: "op", v: " = " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "window" }, { t: "op", v: "(" }, { t: "str", v: '"I was looking out our window,"' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "view" }, { t: "op", v: "." }, { t: "fn", v: "watchCars" }, { t: "op", v: "(" }, { t: "str", v: '"watching all the cars"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["window", "watchCars", "seeChicago"], selected: 1
+      },
+      {
+        time: 33.58, symbol: "horizon", section: "verse_1",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "horizon" }, { t: "op", v: " = " }, { t: "obj", v: "wondering" }],
+          [{ t: "op", v: "    ? " }, { t: "str", v: '"go, wondering if I\'ll see Chicago"' }],
+          [{ t: "op", v: "    : " }, { t: "str", v: '"or a sunset on the"' }, { t: "op", v: ";" }]
+        ]
+      },
+      {
+        time: 39.62, symbol: "inTheCold", section: "verse_1",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "coldNight" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    coast" }, { t: "op", v: ": " }, { t: "str", v: '"West Coast."' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    fate" }, { t: "op", v: ": " }, { t: "str", v: '"Or will I die in the cold, feeling"' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 45.38, symbol: "stereo", section: "verse_1",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "mood" }, { t: "op", v: " = " }, { t: "str", v: '"blue and alone?"' }, { t: "op", v: ";" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "stereo" }, { t: "op", v: "(" }, { t: "str", v: '"I wonder if you\'ll ever hear this"' }, { t: "op", v: ");" }]
+        ]
+      },
+      {
+        time: 51.30, symbol: "ballroomFloor", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "play" }, { t: "op", v: "(" }, { t: "str", v: '"song on your stereo."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "iHopeYouGet" }, { t: "op", v: "(" }, { t: "str", v: '"I hope you get your ballroom floor, your"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 0
+      },
+      {
+        time: 57.20, symbol: "imTheLastThing", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "yourPerfectHouse" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    with" }, { t: "op", v: ": " }, { t: "str", v: '"perfect house with rose-red doors."' }, { t: "op", v: " };" }],
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "imTheLastThing" }, { t: "op", v: " = " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "youdRemember" }, { t: "op", v: "(" }, { t: "str", v: '"I\'m the last thing you"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 1
+      },
+      {
+        time: 62.56, symbol: "lonelyDecember", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "iRemember" }, { t: "op", v: "(" }, { t: "str", v: '"remember."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "season" }, { t: "op", v: " = " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "itsBeenA" }, { t: "op", v: "(" }, { t: "str", v: '"It\'s been a long, lonely December."' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 3
+      },
+      {
+        time: 66.90, symbol: "lessIsMore", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "hindsight" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    wish" }, { t: "op", v: ": " }, { t: "str", v: '"I wish I\'d known that less is more,"' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    state" }, { t: "op", v: ": " }, { t: "str", v: '"but I was passed out on the"' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 72.60, symbol: "lastMemory", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "ground" }, { t: "op", v: " = " }, { t: "str", v: '"floor."' }, { t: "op", v: ";" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "lastThing" }, { t: "op", v: "(" }, { t: "str", v: '"And that\'s the last thing I remember."' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["lastThing", "iRemember", "youdRemember", "itsBeenA"], selected: 0
+      },
+      {
+        time: 76.88, symbol: "castAside", section: "verse_2",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "itsBeenA" }, { t: "op", v: "(" }, { t: "str", v: '"It\'s been a long, lonely December."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "castAside" }, { t: "op", v: "(" }, { t: "str", v: '"Cast me aside to show"' }, { t: "op", v: ");" }]
+        ]
+      },
+      {
+        time: 82.18, symbol: "grieving", section: "verse_2",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "contrast" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    you" }, { t: "op", v: ": " }, { t: "str", v: '"yourself in a better light."' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    me" }, { t: "op", v: ": " }, { t: "str", v: '"I came out grieving, barely"' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 87.52, symbol: "takeHisHand", section: "verse_2",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "aftermath" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    state" }, { t: "op", v: ": " }, { t: "str", v: '"breathing,"' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    outcome" }, { t: "op", v: ": " }, { t: "str", v: '"and you came out all right. But I\'m sure you\'ll"' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 93.32, symbol: "betterThanMe", section: "verse_2",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "takeHisHand" }, { t: "op", v: "(" }, { t: "str", v: '"take his hand."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "hope" }, { t: "op", v: " = " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "betterThanMe" }, { t: "op", v: "(" }, { t: "str", v: '"I hope he\'s better than I ever could have been."' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["betterThanMe", "takeHisHand", "iHopeYouGet"], selected: 0
+      },
+      {
+        time: 98.52, symbol: "confessions", section: "verse_2",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "confessions" }, { t: "op", v: ": " }, { t: "obj", v: "string" }, { t: "op", v: "[] = [" }],
+          [{ t: "str", v: '    "My mistakes were not intentions. This is a list of my"' }, { t: "op", v: "," }]
+        ]
+      },
+      {
+        time: 103.68, symbol: "couldntSay", section: "verse_2",
+        lines: [
+          [{ t: "str", v: '    "confessions I couldn\'t say."' }],
+          [{ t: "op", v: "  ];" }]
+        ]
+      },
+      {
+        time: 107.14, symbol: "acousticBreak", section: "guitar_solo",
+        lines: [
+          [{ t: "cmt", v: "  // pengen ngingetin jangan begadang, tapi lupa kita udah asing :)" }],
+          [{ t: "op", v: "  " }, { t: "kw", v: "await " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "pause" }, { t: "op", v: "();" }]
+        ]
+      },
+      {
+        time: 114.64, symbol: "tonight", section: "pre_chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "if " }, { t: "op", v: "(!" }, { t: "obj", v: "pain" }, { t: "op", v: "." }, { t: "fn", v: "isPermanent" }, { t: "op", v: "(" }, { t: "str", v: '"Pain is never permanent,"' }, { t: "op", v: ")) {" }],
+          [{ t: "op", v: "    " }, { t: "kw", v: "throw new " }, { t: "fn", v: "Error" }, { t: "op", v: "(" }, { t: "str", v: '"but tonight it\'s killing me."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  }" }]
+        ]
+      },
+      {
+        time: 119.28, symbol: "ballroomFloor", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "iHopeYouGet" }, { t: "op", v: "(" }, { t: "str", v: '"I hope you get your ballroom floor, your perfect house with rose-red doors."' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 0
+      },
+      {
+        time: 125.64, symbol: "imTheLastThing", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "imTheLastThing" }, { t: "op", v: " = " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "youdRemember" }, { t: "op", v: "(" }, { t: "str", v: '"I\'m the last thing you remember."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "itsBeenA" }, { t: "op", v: "(" }, { t: "str", v: '"It\'s been a long,"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 1
+      },
+      {
+        time: 131.06, symbol: "lessIsMore", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "regret" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    month" }, { t: "op", v: ": " }, { t: "str", v: '"lonely December."' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    thought" }, { t: "op", v: ": " }, { t: "str", v: '"I wish I\'d known that less is more, but I"' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 136.86, symbol: "passedOut", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "position" }, { t: "op", v: " = " }, { t: "str", v: '"was passed out on the floor."' }, { t: "op", v: ";" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "lastThing" }, { t: "op", v: "(" }, { t: "str", v: '"And that\'s the last thing I"' }, { t: "op", v: ");" }]
+        ]
+      },
+      {
+        time: 142.04, symbol: "lonelyDecember", section: "chorus",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "iRemember" }, { t: "op", v: "(" }, { t: "str", v: '"remember."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "itsBeenA" }, { t: "op", v: "(" }, { t: "str", v: '"It\'s been a long, lonely December."' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 2
+      },
+      {
+        time: 146.36, symbol: "guitarInterlude", section: "guitar_solo",
+        lines: [
+          [{ t: "cmt", v: "  // jaga diri baik-baik di sana ya" }],
+          [{ t: "op", v: "  " }, { t: "kw", v: "await " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "reflect" }, { t: "op", v: "();" }]
+        ]
+      },
+      {
+        time: 159.58, symbol: "missYourFace", section: "bridge",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "inMyHead" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    miss" }, { t: "op", v: ": " }, { t: "str", v: '"I miss your face. You\'re in my head."' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    unsaid" }, { t: "op", v: ": " }, { t: "str", v: '"There\'s so many things that I should have"' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 165.12, symbol: "lessonLearned", section: "bridge",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "for " }, { t: "op", v: "(" }, { t: "kw", v: "const " }, { t: "obj", v: "day" }, { t: "kw", v: " of " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "prop", v: "year" }, { t: "op", v: ") {" }],
+          [{ t: "op", v: "    " }, { t: "obj", v: "lesson" }, { t: "op", v: "." }, { t: "fn", v: "learned" }, { t: "op", v: "(" }, { t: "str", v: '"said. A year of suffering, a lesson"' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  }" }]
+        ]
+      },
+      {
+        time: 169.28, symbol: "inMyHead", section: "bridge",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "echo" }, { t: "op", v: "(" }, { t: "str", v: '"learned."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "missYourFace" }, { t: "op", v: "(" }, { t: "str", v: '"I miss your face. You\'re in my"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["missYourFace", "shouldHaveSaid", "lessonLearned"], selected: 0
+      },
+      {
+        time: 175.28, symbol: "shouldHaveSaid", section: "bridge",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "location" }, { t: "op", v: " = " }, { t: "str", v: '"head."' }, { t: "op", v: ";" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "confessions" }, { t: "op", v: "." }, { t: "fn", v: "shouldHaveSaid" }, { t: "op", v: "(" }, { t: "str", v: '"There\'s so many things that I should have said."' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["missYourFace", "shouldHaveSaid", "lessonLearned"], selected: 1
+      },
+      {
+        time: 179.08, symbol: "yearOfSuffering", section: "bridge",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "outcome" }, { t: "op", v: " = " }, { t: "str", v: '"A year of suffering, a lesson learned."' }, { t: "op", v: ";" }]
+        ]
+      },
+      {
+        time: 185.02, symbol: "finalChorus", section: "outro",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "iHopeYouGet" }, { t: "op", v: "(" }, { t: "str", v: '"I hope you get your ballroom floor, your perfect house with rose-red"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 0
+      },
+      {
+        time: 191.84, symbol: "roseRedDoors", section: "outro",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "yourPerfectHouse" }, { t: "op", v: " = { " }, { t: "prop", v: "with" }, { t: "op", v: ": " }, { t: "str", v: '"doors. I\'m the last thing you remember."' }, { t: "op", v: " };" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "itsBeenA" }, { t: "op", v: "(" }, { t: "str", v: '"It\'s been a long,"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 1
+      },
+      {
+        time: 197.26, symbol: "lessIsMore", section: "outro",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "finalRegret" }, { t: "op", v: " = {" }],
+          [{ t: "prop", v: "    month" }, { t: "op", v: ": " }, { t: "str", v: '"lonely December."' }, { t: "op", v: "," }],
+          [{ t: "prop", v: "    wish" }, { t: "op", v: ": " }, { t: "str", v: '"I wish I\'d known that less is more, but I"' }, { t: "op", v: " };" }]
+        ]
+      },
+      {
+        time: 203.10, symbol: "outroFloor", section: "outro",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "floorMemory" }, { t: "op", v: " = " }, { t: "str", v: '"was passed out on the floor."' }, { t: "op", v: ";" }],
+          [{ t: "op", v: "  " }, { t: "obj", v: "lostMemory" }, { t: "op", v: "." }, { t: "fn", v: "lastThing" }, { t: "op", v: "(" }, { t: "str", v: '"And that\'s the last thing I"' }, { t: "op", v: ");" }]
+        ]
+      },
+      {
+        time: 208.08, symbol: "lastRemember", section: "outro",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "iRemember" }, { t: "op", v: "(" }, { t: "str", v: '"remember."' }, { t: "op", v: ");" }],
+          [{ t: "op", v: "  " }, { t: "kw", v: "const " }, { t: "obj", v: "ending" }, { t: "op", v: " = " }, { t: "obj", v: "archive" }, { t: "op", v: "." }, { t: "fn", v: "itsBeenA" }, { t: "op", v: "(" }, { t: "str", v: '"It\'s been a long, lonely"' }, { t: "op", v: ");" }]
+        ],
+        suggestions: ["iHopeYouGet", "youdRemember", "iRemember", "itsBeenA"], selected: 2
+      },
+      {
+        time: 211.50, symbol: "december", section: "outro",
+        lines: [
+          [{ t: "op", v: "  " }, { t: "kw", v: "return " }, { t: "str", v: '"December."' }, { t: "op", v: ";" }]
+        ]
+      }
+    ];
+
+    const DURATION = 218;
+    const lyricsMount = document.getElementById("lyrics-mount");
+    const idleLine = document.getElementById("idle-line");
+    const closingLineNum = document.getElementById("closing-line-num");
+    const bcFn = document.getElementById("bc-fn");
+    const terminalCmd = document.getElementById("terminal-cmd");
+    const blockCounter = document.getElementById("block-counter");
+    const ideTrack = document.getElementById("ide-track");
+    const ideFill = document.getElementById("ide-fill");
+    const progressBar = document.getElementById("progress-bar");
+    const progressFill = document.getElementById("progress-fill");
+    const timeCur = document.getElementById("time-cur");
+    const timeTot = document.getElementById("time-tot");
+    const btnPlay = document.getElementById("btn-play");
+    const btnTilt = document.getElementById("btn-tilt");
+    const btnRec = document.getElementById("btn-rec");
+    const recToast = document.getElementById("rec-toast");
+    const ideFrame = document.getElementById("ide-frame");
+    const codeArea = document.getElementById("code-area");
+    const audioInput = document.getElementById("audio-file");
+    const audioEl = document.getElementById("audio-el");
+
+    let activeIdx = -1;
+    let lastScrolledLineKey = "";
+    let isPlaying = false;
+    let hasAudio = true;
+    let simTime = 0;
+    let lastFrame = null;
+    let totalDuration = DURATION;
+    let isScrubbing = false;
+    let toastTimer = null;
+
+    function syncLocalAudioMeta() {
+      if (audioEl.duration && !isNaN(audioEl.duration)) {
+        totalDuration = audioEl.duration;
+        timeTot.textContent = fmt(totalDuration);
+      }
+    }
+
+    if (audioEl.readyState >= 1) {
+      syncLocalAudioMeta();
+    } else {
+      audioEl.addEventListener("loadedmetadata", syncLocalAudioMeta, { once: true });
+    }
+
+    audioEl.addEventListener("error", () => {
+      hasAudio = false;
+    }, { once: true });
+
+    function fmt(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(Math.floor(sec % 60)).padStart(2, "0");
+      return `${m}:${s}`;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderTokens(tokens, maxChars = Infinity) {
+      let remaining = maxChars;
+      let html = "";
+      for (const tok of tokens) {
+        if (remaining <= 0) break;
+        const slice = tok.v.slice(0, remaining);
+        remaining -= slice.length;
+        html += `<span class="t-${tok.t}">${escapeHtml(slice)}</span>`;
+      }
+      return html;
+    }
+
+    function getBlockTotalChars(block) {
+      return block.lines.reduce(
+        (sum, line) => sum + line.reduce((s, tk) => s + tk.v.length, 0),
+        0
+      );
+    }
+
+    function buildIntelliSense(block) {
+      if (!block.suggestions) return "";
+      const selName = block.suggestions[block.selected || 0];
+      return `
+        <div class="intellisense-box">
+          ${block.suggestions.map((fnName, i) => `
+            <div class="is-item ${i === (block.selected || 0) ? "selected" : ""}">
+              <div class="is-left">
+                <span class="is-icon">f</span>
+                <span>${fnName}</span>
+              </div>
+              <span class="is-type">function</span>
+            </div>
+          `).join("")}
+          <div class="is-footer">
+            <span>(function) ${selName}(...)</span>
+            <span>↵ Enter</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function initDOM() {
+      lyricsMount.innerHTML = CODE_BLOCKS.map((block, bIdx) => {
+        const linesHtml = block.lines.map((_, lIdx) => `
+          <div class="code-line hidden-line" data-lidx="${lIdx}">
+            <span class="line-num"></span>
+            <div class="code-text"><span class="token-mount"></span><span class="caret-mount"></span></div>
+          </div>
+          <div class="is-mount" data-islidx="${lIdx}"></div>
+        `).join("");
+
+        return `<div class="lyric-block unreached" data-bidx="${bIdx}">${linesHtml}</div>`;
+      }).join("");
+    }
+
+    function seekTo(sec) {
+      const clamped = Math.min(totalDuration, Math.max(0, sec));
+      if (hasAudio) audioEl.currentTime = clamped;
+      else simTime = clamped;
+      lastScrolledLineKey = "";
+      sync(clamped, true);
+    }
+
+    function getFnTypingRange(tokens, targetFn) {
+      let pos = 0;
+      let fallbackRange = null;
+      for (const tk of tokens) {
+        const start = pos;
+        const end = pos + tk.v.length;
+        if (tk.t === "fn") {
+          const range = { start: Math.max(0, start - 1), end };
+          if (tk.v === targetFn) return range;
+          if (!fallbackRange) fallbackRange = range;
+        }
+        pos = end;
+      }
+      return fallbackRange;
+    }
+
+    function sync(nowSec, forceScroll = false) {
+      const pct = `${Math.min(100, (nowSec / totalDuration) * 100)}%`;
+      timeCur.textContent = fmt(nowSec);
+      timeTot.textContent = fmt(totalDuration);
+      progressFill.style.width = pct;
+      ideFill.style.width = pct;
+
+      let found = -1;
+      for (let i = 0; i < CODE_BLOCKS.length; i++) {
+        if (nowSec >= CODE_BLOCKS[i].time) found = i;
+        else break;
+      }
+
+      const blockEls = document.querySelectorAll(".lyric-block");
+
+      if (found === -1) {
+        idleLine.style.display = "flex";
+        closingLineNum.textContent = "5";
+        bcFn.textContent = "ready";
+        terminalCmd.textContent = "await play";
+        blockCounter.textContent = `00 / ${String(CODE_BLOCKS.length).padStart(2, "0")}`;
+        blockEls.forEach((el) => {
+          el.classList.add("unreached");
+          el.classList.remove("active", "past");
+        });
+        activeIdx = -1;
+        return;
+      }
+
+      idleLine.style.display = "none";
+
+      if (found !== activeIdx || forceScroll) {
+        activeIdx = found;
+        blockCounter.textContent = `${String(activeIdx + 1).padStart(2, "0")} / ${String(CODE_BLOCKS.length).padStart(2, "0")}`;
+        bcFn.textContent = CODE_BLOCKS[activeIdx].symbol;
+        terminalCmd.textContent = `play ${CODE_BLOCKS[activeIdx].section}`;
+
+        blockEls.forEach((el, i) => {
+          const isUnreached = i > activeIdx;
+          const isPast = i < activeIdx;
+          const isActive = i === activeIdx;
+
+          el.classList.toggle("unreached", isUnreached);
+          el.classList.toggle("past", isPast);
+          el.classList.toggle("active", isActive);
+
+          const lineEls = el.querySelectorAll(".code-line");
+          const isMounts = el.querySelectorAll(".is-mount");
+          const caretMounts = el.querySelectorAll(".caret-mount");
+          const tokenMounts = el.querySelectorAll(".token-mount");
+
+          if (isPast) {
+            CODE_BLOCKS[i].lines.forEach((ln, li) => {
+              lineEls[li].classList.remove("hidden-line", "typing-active");
+              tokenMounts[li].innerHTML = renderTokens(ln);
+              caretMounts[li].innerHTML = "";
+              isMounts[li].innerHTML = "";
+            });
+          } else if (isUnreached) {
+            lineEls.forEach((le) => le.classList.add("hidden-line"));
+            isMounts.forEach((im) => (im.innerHTML = ""));
+          }
+        });
+      }
+
+      const activeBlock = CODE_BLOCKS[activeIdx];
+      const activeEl = blockEls[activeIdx];
+      const nextTime = activeIdx < CODE_BLOCKS.length - 1 ? CODE_BLOCKS[activeIdx + 1].time : totalDuration;
+      const typingWindow = Math.max(0.45, (nextTime - activeBlock.time) * 0.8);
+      const progress = Math.min(1, Math.max(0, (nowSec - activeBlock.time) / typingWindow));
+
+      const totalChars = getBlockTotalChars(activeBlock);
+      let remainingBudget = Math.max(1, Math.floor(totalChars * progress));
+
+      const lineEls = activeEl.querySelectorAll(".code-line");
+      const tokenMounts = activeEl.querySelectorAll(".token-mount");
+      const caretMounts = activeEl.querySelectorAll(".caret-mount");
+      const isMounts = activeEl.querySelectorAll(".is-mount");
+
+      let activeLineIdx = 0;
+      let activeLineChars = 0;
+      activeBlock.lines.forEach((ln, li) => {
+        const lineLen = ln.reduce((s, tk) => s + tk.v.length, 0);
+        if (li === 0 || remainingBudget > 0) {
+          lineEls[li].classList.remove("hidden-line");
+          const charsToShow = Math.min(lineLen, Math.max(0, remainingBudget));
+          tokenMounts[li].innerHTML = renderTokens(ln, charsToShow);
+          remainingBudget -= charsToShow;
+          activeLineIdx = li;
+          activeLineChars = charsToShow;
+        } else {
+          lineEls[li].classList.add("hidden-line");
+          tokenMounts[li].innerHTML = "";
+        }
+      });
+
+      const targetFn = activeBlock.suggestions
+        ? activeBlock.suggestions[activeBlock.selected || 0]
+        : null;
+      const fnRange = targetFn
+        ? getFnTypingRange(activeBlock.lines[activeLineIdx], targetFn)
+        : null;
+
+      lineEls.forEach((le, li) => {
+        const isCurrentTypingLine = li === activeLineIdx;
+        le.classList.toggle("typing-active", isCurrentTypingLine);
+        caretMounts[li].innerHTML = isCurrentTypingLine ? `<span class="caret"></span>` : "";
+
+        const shouldShowIS =
+          isCurrentTypingLine &&
+          fnRange &&
+          activeLineChars >= fnRange.start &&
+          activeLineChars <= fnRange.end;
+
+        if (shouldShowIS) {
+          if (!isMounts[li].firstElementChild) {
+            isMounts[li].innerHTML = buildIntelliSense(activeBlock);
+          }
+        } else if (isMounts[li].innerHTML !== "") {
+          isMounts[li].innerHTML = "";
+        }
+      });
+
+      let currentNum = 4;
+      for (let i = 0; i <= activeIdx; i++) {
+        const visibleLines = blockEls[i].querySelectorAll(".code-line:not(.hidden-line)");
+        visibleLines.forEach((vl) => {
+          vl.querySelector(".line-num").textContent = currentNum++;
+        });
+      }
+      closingLineNum.textContent = currentNum;
+
+      const lineKey = `${activeIdx}-${activeLineIdx}`;
+      if (lineKey !== lastScrolledLineKey || forceScroll) {
+        lastScrolledLineKey = lineKey;
+        const targetLine = lineEls[activeLineIdx];
+        if (targetLine) {
+          const areaRect = codeArea.getBoundingClientRect();
+          const lineRect = targetLine.getBoundingClientRect();
+          const targetScroll = codeArea.scrollTop + (lineRect.top - areaRect.top) - (areaRect.height * 0.35);
+          codeArea.scrollTo({ top: Math.max(0, targetScroll), behavior: "smooth" });
+        }
+      }
+    }
+
+    function togglePlay() {
+      if (hasAudio) {
+        if (audioEl.paused) {
+          audioEl.play();
+          isPlaying = true;
+        } else {
+          audioEl.pause();
+          isPlaying = false;
+        }
+      } else {
+        isPlaying = !isPlaying;
+        if (isPlaying) lastFrame = performance.now();
+      }
+      btnPlay.textContent = isPlaying ? "⏸ Pause" : "▶ Play";
+      btnPlay.classList.toggle("play-active", isPlaying);
+    }
+
+    function toggleRecMode() {
+      const active = document.body.classList.toggle("rec-mode");
+      clearTimeout(toastTimer);
+      if (active) {
+        recToast.classList.add("show");
+        toastTimer = setTimeout(() => recToast.classList.remove("show"), 2000);
+      } else {
+        recToast.classList.remove("show");
+      }
+    }
+
+    btnPlay.addEventListener("click", togglePlay);
+
+    btnTilt.addEventListener("click", () => {
+      const isFlat = ideFrame.classList.toggle("flat-view");
+      btnTilt.textContent = isFlat ? "3D: OFF" : "3D: ON";
+    });
+
+    btnRec.addEventListener("click", toggleRecMode);
+
+    // Main Progress Bar
+    function scrubFromEvent(e, trackEl) {
+      const rect = trackEl.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      seekTo(ratio * totalDuration);
+    }
+
+    progressBar.addEventListener("mousedown", (e) => {
+      isScrubbing = true;
+      scrubFromEvent(e, progressBar);
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (isScrubbing) scrubFromEvent(e, progressBar);
+    });
+
+    window.addEventListener("mouseup", () => {
+      isScrubbing = false;
+    });
+
+    progressBar.addEventListener("touchstart", (e) => {
+      isScrubbing = true;
+      scrubFromEvent(e, progressBar);
+    }, { passive: true });
+
+    window.addEventListener("touchmove", (e) => {
+      if (isScrubbing) scrubFromEvent(e, progressBar);
+    }, { passive: true });
+
+    window.addEventListener("touchend", () => {
+      isScrubbing = false;
+    });
+
+    ideTrack.addEventListener("click", (e) => scrubFromEvent(e, ideTrack));
+
+    // Keyboard Shortcuts for Clean Recording
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === "KeyH") {
+        toggleRecMode();
+      } else if (e.code === "ArrowRight") {
+        seekTo((hasAudio ? audioEl.currentTime : simTime) + 5);
+      } else if (e.code === "ArrowLeft") {
+        seekTo((hasAudio ? audioEl.currentTime : simTime) - 5);
+      }
+    });
+
+    audioInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      audioEl.src = URL.createObjectURL(file);
+      hasAudio = true;
+      audioEl.addEventListener("loadedmetadata", () => {
+        totalDuration = audioEl.duration;
+        seekTo(0);
+        if (!isPlaying) togglePlay();
+      }, { once: true });
+    });
+
+    audioEl.addEventListener("ended", () => {
+      isPlaying = false;
+      btnPlay.textContent = "▶ Play";
+      btnPlay.classList.remove("play-active");
+    });
+
+    function tick(now) {
+      if (isPlaying && !isScrubbing) {
+        if (hasAudio) {
+          sync(audioEl.currentTime);
+        } else {
+          const dt = (now - lastFrame) / 1000;
+          lastFrame = now;
+          simTime += dt;
+          if (simTime >= totalDuration) simTime = 0;
+          sync(simTime);
+        }
+      } else {
+        lastFrame = now;
+      }
+      requestAnimationFrame(tick);
+    }
+
+    initDOM();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
+
+
+
+
+
+
+
